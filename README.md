@@ -5,7 +5,7 @@ Sistema de monitoreo automático de vuelos internacionales. Todos los días a la
 Sudamérica (EZE, ASU) y Japón (NRT, HND, KIX, NGO, FUK, CTS) para **todo marzo
 2027** con estadías de **20 a 25 días**, guarda el histórico completo de
 precios, detecta bajas de precio / mínimos históricos / error fares, calcula un
-score 0-100 por oferta y envía un **informe inteligente generado con Claude**
+score 0-100 por oferta y envía un **informe inteligente generado con OpenAI**
 por Telegram y email.
 
 ## Stack
@@ -15,15 +15,9 @@ por Telegram y email.
 | Backend | Python 3.12 · FastAPI · SQLAlchemy 2 · Alembic · APScheduler |
 | Base de datos | PostgreSQL 16 |
 | Frontend | Jinja2 · Bootstrap 5 · Chart.js |
-| IA | Claude (SDK oficial `anthropic`) |
+| IA | OpenAI |
 | Logs | Loguru |
 | Despliegue | Docker · Docker Compose · Nginx |
-
-> **Nota sobre la IA:** la especificación menciona "OpenAI" como título de la
-> sección de análisis, pero el stack declara `IA: claude`. La implementación usa
-> la **API de Anthropic (Claude)**. El servicio está aislado en
-> `app/services/ai_service.py`, por lo que cambiar de proveedor de IA solo
-> requiere tocar ese archivo.
 
 ## Arquitectura
 
@@ -50,6 +44,8 @@ API key queda **deshabilitado automáticamente** y el resto sigue funcionando.
 
 | Proveedor | Fuente | Variable |
 |---|---|---|
+| `travelpayouts` | Aviasales / Travelpayouts Data API (cacheada, útil para cobertura amplia) | `TRAVELPAYOUTS_TOKEN` |
+| `amadeus` | Amadeus Self-Service Flight Offers Search | `AMADEUS_API_KEY` + `AMADEUS_API_SECRET` |
 | `google_flights` | Google Flights vía **SerpAPI** (recomendado, el más confiable) | `SERPAPI_API_KEY` |
 | `skyscanner` | Skyscanner vía RapidAPI | `SKYSCANNER_API_KEY` |
 | `kayak` | Kayak vía RapidAPI | `KAYAK_API_KEY` |
@@ -66,8 +62,8 @@ implementar `name`, `is_configured` y `_search`, y registrarla en
 ### Requisitos
 
 - Docker y Docker Compose (v2)
-- Al menos una API key de proveedor (mínimo `SERPAPI_API_KEY`)
-- `ANTHROPIC_API_KEY` para el informe con IA (opcional pero recomendado)
+- Al menos un proveedor configurado (`TRAVELPAYOUTS_TOKEN`, `AMADEUS_*` o `SERPAPI_API_KEY`)
+- `OPENAI_API_KEY` para el informe con IA (opcional pero recomendado)
 
 ### Pasos
 
@@ -124,11 +120,11 @@ importantes:
 | `MIN_BAGGAGE_KG` / `MAX_STOPS` / `MAX_LAYOVER_MINUTES` | Filtros | `23` / `2` / `480` |
 | `LAYOVER_SAVINGS_THRESHOLD_USD` | Ahorro que justifica escala > 8 h | `250` |
 | `PRICE_DROP_ALERT_USD` / `ERROR_FARE_RATIO` | Umbrales de alerta | `100` / `0.6` |
-| `ANTHROPIC_API_KEY` / `AI_MODEL` | Informe con Claude | — / `claude-opus-4-8` |
+| `OPENAI_API_KEY` / `AI_MODEL` | Informe con OpenAI | — / `gpt-4.1-mini` |
 
 > ⚠️ **Cuotas de API:** la búsqueda completa son 2 orígenes × 6 destinos × 31
 > salidas × 6 estadías = **2232 consultas por proveedor por día**. SerpAPI
-> gratuito da 100 búsquedas/mes. Usá `MAX_COMBINATIONS_PER_RUN`,
+> gratuito da 250 búsquedas/mes. Usá `MAX_COMBINATIONS_PER_RUN`,
 > `DEPARTURE_STEP_DAYS` (p. ej. `3`) y `STAY_STEP_DAYS` (p. ej. `2`) para
 > ajustar el volumen a tu plan.
 
@@ -136,10 +132,12 @@ importantes:
 
 | Servicio | Cómo obtenerla |
 |---|---|
-| **SerpAPI** | Crear cuenta en <https://serpapi.com> → *Manage API key*. Plan gratuito: 100 búsquedas/mes. |
+| **Travelpayouts / Aviasales Data API** | Registrarse en <https://www.travelpayouts.com/> y usar el token del perfil. La Data API es abierta para partners con token; la Search API real-time exige requisitos adicionales. |
+| **Amadeus** | Crear cuenta en <https://developers.amadeus.com/>. Tiene cuota gratuita mensual en producción y pago por uso por encima de ese límite. |
+| **SerpAPI** | Crear cuenta en <https://serpapi.com> → *Manage API key*. Plan gratuito disponible. |
 | **RapidAPI** (Skyscanner/Kayak/Trip.com/Expedia) | Crear cuenta en <https://rapidapi.com>, suscribirse a la API correspondiente y copiar la `X-RapidAPI-Key`. Si el host difiere del default, ajustar `*_API_HOST` en `.env`. |
 | **Despegar** | Solicitar acceso al programa de afiliados en <https://developers.despegar.com>. |
-| **Anthropic (Claude)** | Crear una API key en <https://platform.claude.com> → *API Keys*. |
+| **OpenAI** | Crear una API key en <https://platform.openai.com/api-keys>. |
 | **Telegram** | Hablar con [@BotFather](https://t.me/BotFather) → `/newbot` → copiar el token. Para el `chat_id`: escribirle al bot y consultar `https://api.telegram.org/bot<TOKEN>/getUpdates`. |
 | **SMTP (Gmail)** | Activar verificación en 2 pasos y generar una *App Password* en <https://myaccount.google.com/apppasswords>. Usar `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`. |
 
@@ -160,7 +158,7 @@ El scheduler corre la búsqueda todos los días a las 09:00 (AR). El flujo:
    mínimo histórico, o error fare (precio < 60 % del promedio).
 7. Calcula el score (precio 45 % · duración 20 % · escalas 20 % · aerolínea
    15 %), guarda el ranking en `daily_best`.
-8. Genera el informe con Claude (resumen ejecutivo, mejor compra, mejor
+8. Genera el informe con OpenAI (resumen ejecutivo, mejor compra, mejor
    precio/calidad, ofertas destacadas, comparación con días anteriores y
    recomendación: comprar ahora / esperar / seguir monitoreando) y lo envía.
 
@@ -233,6 +231,6 @@ comprimidos en `logs/`).
 |---|---|
 | "Ningún proveedor está configurado" en logs | Faltan API keys en `.env` |
 | La búsqueda no corre a las 09:00 | Revisar `TIMEZONE`, `SCHEDULER_ENABLED=true` y los logs del contenedor |
-| Sin informe IA | Falta `ANTHROPIC_API_KEY`; ver errores `AIServiceError` en logs |
+| Sin informe IA | Falta `OPENAI_API_KEY`; ver errores `AIServiceError` en logs |
 | Notificaciones no llegan | Ver `TELEGRAM_*` / `SMTP_*`; los errores quedan logueados sin frenar el run |
 | Se agota la cuota de SerpAPI | Bajar `MAX_COMBINATIONS_PER_RUN` o subir `DEPARTURE_STEP_DAYS` |

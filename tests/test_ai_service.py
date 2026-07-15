@@ -12,20 +12,20 @@ from tests.conftest import make_offer
 
 
 def test_disabled_without_api_key() -> None:
-    service = AIService(get_settings().model_copy(update={"anthropic_api_key": ""}))
+    service = AIService(get_settings().model_copy(update={"openai_api_key": ""}))
     assert not service.enabled
     with pytest.raises(AIServiceError):
         service.generate_daily_report([(make_offer(), 80.0)], {}, [])
 
 
 def test_fails_without_offers() -> None:
-    service = AIService(get_settings().model_copy(update={"anthropic_api_key": "test-key"}))
+    service = AIService(get_settings().model_copy(update={"openai_api_key": "test-key"}))
     with pytest.raises(AIServiceError):
         service.generate_daily_report([], {}, [])
 
 
 def test_prompt_includes_offers_and_analysis() -> None:
-    service = AIService(get_settings().model_copy(update={"anthropic_api_key": "test-key"}))
+    service = AIService(get_settings().model_copy(update={"openai_api_key": "test-key"}))
     offer = make_offer(price=1234.0, airline="ANA")
     analysis = PriceAnalysis(
         combination_key=offer.combination_key,
@@ -50,3 +50,17 @@ def test_prompt_includes_offers_and_analysis() -> None:
     assert "score 88.5/100" in prompt
     assert "NUEVO MINIMO HISTORICO" in prompt
     assert "Bajo USD 266" in prompt
+
+
+def test_extract_report_from_openai_payload() -> None:
+    payload = {
+        "choices": [
+            {
+                "message": {
+                    "content": "## Resumen ejecutivo\nTodo bien."
+                }
+            }
+        ],
+        "usage": {"completion_tokens": 42},
+    }
+    assert AIService._extract_report(payload) == "## Resumen ejecutivo\nTodo bien."

@@ -8,7 +8,7 @@ Flujo completo:
   4. Persiste el historico completo (nunca sobreescribe).
   5. Analiza precios contra el historico y genera alertas.
   6. Calcula el scoring, arma el ranking y guarda daily_best.
-  7. Genera el informe con Claude y lo envia por Telegram/email.
+  7. Genera el informe con OpenAI y lo envia por Telegram/email.
 """
 
 from __future__ import annotations
@@ -153,7 +153,7 @@ class SearchService:
             except AIServiceError as exc:
                 logger.error("No se pudo generar el informe IA: {}", exc)
         elif scored:
-            logger.warning("IA deshabilitada (falta ANTHROPIC_API_KEY); se omite el informe")
+            logger.warning("IA deshabilitada (falta OPENAI_API_KEY); se omite el informe")
 
         result = SearchRunResult(
             status="ok",

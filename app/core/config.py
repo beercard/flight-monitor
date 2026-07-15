@@ -81,9 +81,9 @@ class Settings(BaseSettings):
     despegar_api_key: str = ""
     despegar_api_url: str = "https://api.despegar.com/v3"
 
-    # --- IA (Claude / Anthropic) ---
-    anthropic_api_key: str = ""
-    ai_model: str = "claude-opus-4-8"
+    # --- IA (OpenAI) ---
+    openai_api_key: str = ""
+    ai_model: str = "gpt-4.1-mini"
     ai_max_flights_in_report: int = 15
     ai_max_tokens: int = 4096
 
@@ -118,7 +118,7 @@ class Settings(BaseSettings):
 
     @property
     def ai_enabled(self) -> bool:
-        return bool(self.anthropic_api_key)
+        return bool(self.openai_api_key)
 
 
 @lru_cache

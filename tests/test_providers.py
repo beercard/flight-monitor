@@ -16,11 +16,18 @@ DEP = date(2027, 3, 10)
 RET = date(2027, 3, 31)
 
 
-def test_registry_contains_six_providers() -> None:
+def test_registry_contains_all_providers() -> None:
     registry = ProviderRegistry()
     names = {p.name for p in registry.all}
     assert names == {
-        "google_flights", "skyscanner", "kayak", "tripcom", "expedia", "despegar",
+        "travelpayouts",
+        "amadeus",
+        "google_flights",
+        "skyscanner",
+        "kayak",
+        "tripcom",
+        "expedia",
+        "despegar",
     }
 
 

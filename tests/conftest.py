@@ -7,7 +7,7 @@ import os
 # Debe configurarse ANTES de importar cualquier modulo de la app.
 os.environ.setdefault("DATABASE_URL", "sqlite://")
 os.environ.setdefault("SCHEDULER_ENABLED", "false")
-os.environ.setdefault("ANTHROPIC_API_KEY", "")
+os.environ.setdefault("OPENAI_API_KEY", "")
 os.environ.setdefault("SERPAPI_API_KEY", "")
 os.environ.setdefault("TELEGRAM_BOT_TOKEN", "")
 os.environ.setdefault("SMTP_HOST", "")

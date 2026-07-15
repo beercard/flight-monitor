@@ -1,8 +1,8 @@
-"""Informe diario inteligente generado con Claude (Anthropic API)."""
+"""Informe diario inteligente generado con OpenAI."""
 
 from __future__ import annotations
 
-import anthropic
+import httpx
 from loguru import logger
 
 from app.core.config import Settings, get_settings
@@ -33,16 +33,10 @@ _SYSTEM_PROMPT = (
 class AIService:
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
-        self._client: anthropic.Anthropic | None = None
 
     @property
     def enabled(self) -> bool:
         return self.settings.ai_enabled
-
-    def _get_client(self) -> anthropic.Anthropic:
-        if self._client is None:
-            self._client = anthropic.Anthropic(api_key=self.settings.anthropic_api_key)
-        return self._client
 
     def generate_daily_report(
         self,
@@ -52,39 +46,70 @@ class AIService:
     ) -> str:
         """Genera el informe diario. Lanza AIServiceError ante cualquier fallo."""
         if not self.enabled:
-            raise AIServiceError("ANTHROPIC_API_KEY no esta configurada")
+            raise AIServiceError("OPENAI_API_KEY no esta configurada")
         if not scored_offers:
             raise AIServiceError("no hay ofertas para analizar")
 
         prompt = self._build_prompt(scored_offers, analyses, alerts_summary)
         try:
-            response = self._get_client().messages.create(
-                model=self.settings.ai_model,
-                max_tokens=self.settings.ai_max_tokens,
-                thinking={"type": "adaptive"},
-                system=_SYSTEM_PROMPT,
-                messages=[{"role": "user", "content": prompt}],
+            response = httpx.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {self.settings.openai_api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": self.settings.ai_model,
+                    "temperature": 0.2,
+                    "max_tokens": self.settings.ai_max_tokens,
+                    "messages": [
+                        {"role": "system", "content": _SYSTEM_PROMPT},
+                        {"role": "user", "content": prompt},
+                    ],
+                },
+                timeout=60.0,
             )
-        except anthropic.RateLimitError as exc:
-            raise AIServiceError(f"rate limit de Anthropic: {exc}") from exc
-        except anthropic.APIStatusError as exc:
-            raise AIServiceError(f"error de la API de Anthropic ({exc.status_code})") from exc
-        except anthropic.APIConnectionError as exc:
-            raise AIServiceError(f"error de conexion con Anthropic: {exc}") from exc
+            response.raise_for_status()
+        except httpx.TimeoutException as exc:
+            raise AIServiceError(f"timeout con OpenAI: {exc}") from exc
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text[:300]
+            if exc.response.status_code == 429:
+                raise AIServiceError(f"rate limit de OpenAI: {detail}") from exc
+            raise AIServiceError(
+                f"error de la API de OpenAI ({exc.response.status_code}): {detail}"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise AIServiceError(f"error de conexion con OpenAI: {exc}") from exc
 
-        if response.stop_reason == "refusal":
-            raise AIServiceError("el modelo rechazo la solicitud")
-
-        report = "".join(
-            block.text for block in response.content if block.type == "text"
-        ).strip()
+        payload = response.json()
+        report = self._extract_report(payload)
         if not report:
             raise AIServiceError("la respuesta del modelo llego vacia")
 
         logger.info(
-            "Informe IA generado ({} tokens de salida)", response.usage.output_tokens
+            "Informe IA generado ({} tokens de salida)",
+            (payload.get("usage") or {}).get("completion_tokens", "N/D"),
         )
         return report
+
+    @staticmethod
+    def _extract_report(payload: dict) -> str:
+        choices = payload.get("choices") or []
+        if not choices:
+            return ""
+
+        content = (choices[0].get("message") or {}).get("content")
+        if isinstance(content, str):
+            return content.strip()
+        if isinstance(content, list):
+            parts = [
+                str(block.get("text", "")).strip()
+                for block in content
+                if isinstance(block, dict) and block.get("type") == "text"
+            ]
+            return "\n".join(part for part in parts if part).strip()
+        return ""
 
     def _build_prompt(
         self,
